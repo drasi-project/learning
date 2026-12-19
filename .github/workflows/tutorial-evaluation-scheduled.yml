@@ -268,7 +268,8 @@ jobs:
                // Extract tutorial name
                // Matrix job names look like: "evaluate (getting-started, .devcontainer/devcontainer.json, ...)"
                // We just want the first part "getting-started"
-               const nameMatch = job.name.match(/\(([^,]+)/);
+               // Stop at ',' or ')' so "evaluate (curbside-pickup)" yields "curbside-pickup"
+               const nameMatch = job.name.match(/\(([^,)]+)/);
                const tutorialName = nameMatch ? nameMatch[1].trim() : "unknown";
 
                reportBody += `### ❌ Tutorial: ${tutorialName}\n`;
@@ -279,29 +280,26 @@ jobs:
                const attempt2 = job.steps.find(s => s.name.includes('Run evaluation (attempt 2)'));
                const attempt3 = job.steps.find(s => s.name.includes('Run evaluation (attempt 3)'));
 
-               let attemptsCount = 0;
-               let lastStatus = "Unknown";
-
-               if (attempt1 && attempt1.conclusion !== 'skipped') {
-                  attemptsCount = 1;
-                  lastStatus = attempt1.outcome;
-               }
-               if (attempt2 && attempt2.conclusion !== 'skipped') {
-                  attemptsCount = 2;
-                  lastStatus = attempt2.outcome;
-               }
-               if (attempt3 && attempt3.conclusion !== 'skipped') {
-                  attemptsCount = 3;
-                  lastStatus = attempt3.outcome;
-               }
+               // Steps from the REST API expose `conclusion`, not `outcome` (`outcome` only
+               // exists in the in-workflow `steps` context), so reading `.outcome` was always
+               // undefined. Attempts 1 and 2 use continue-on-error, so their `conclusion` can
+               // read as success even when they failed. A later attempt only runs if the
+               // previous one failed, so every attempt before the last one is a failure.
+               const ranAttempts = [attempt1, attempt2, attempt3]
+                 .filter(s => s && s.conclusion !== 'skipped');
+               const attemptsCount = ranAttempts.length;
 
                reportBody += `**Status**: Failed after ${attemptsCount} attempt(s).\n`;
                reportBody += `**Artifacts**: [Download Results](${findArtifactUrl(tutorialName)})\n\n`;
 
                reportBody += `<details><summary>Attempt Details</summary>\n\n`;
-               if (attempt1 && attempt1.conclusion !== 'skipped') reportBody += `- **Attempt 1**: ${attempt1.outcome ? attempt1.outcome.toUpperCase() : 'UNKNOWN'}\n`;
-               if (attempt2 && attempt2.conclusion !== 'skipped') reportBody += `- **Attempt 2**: ${attempt2.outcome ? attempt2.outcome.toUpperCase() : 'UNKNOWN'}\n`;
-               if (attempt3 && attempt3.conclusion !== 'skipped') reportBody += `- **Attempt 3**: ${attempt3.outcome ? attempt3.outcome.toUpperCase() : 'UNKNOWN'}\n`;
+               ranAttempts.forEach((step, i) => {
+                 const isLast = i === ranAttempts.length - 1;
+                 const status = isLast
+                   ? (step.conclusion ? step.conclusion.toUpperCase() : 'UNKNOWN')
+                   : 'FAILURE';
+                 reportBody += `- **Attempt ${i + 1}**: ${status}\n`;
+               });
                reportBody += `</details>\n\n---\n`;
             }
             
