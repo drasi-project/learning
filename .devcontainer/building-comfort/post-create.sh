@@ -46,6 +46,22 @@ if ! command -v k3d &> /dev/null; then
     exit 1
 fi
 
+# docker-in-docker starts the daemon in the background, so it may not be
+# ready yet when this script runs. Wait for it before creating the cluster.
+echo "Waiting for Docker to be ready..."
+DOCKER_WAIT_SECONDS=120
+for ((i = 1; i <= DOCKER_WAIT_SECONDS; i++)); do
+    if docker info >/dev/null 2>&1; then
+        echo "Docker is ready."
+        break
+    fi
+    if [ "$i" -eq "$DOCKER_WAIT_SECONDS" ]; then
+        echo "ERROR: Docker did not become ready within ${DOCKER_WAIT_SECONDS}s."
+        exit 1
+    fi
+    sleep 1
+done
+
 echo "Creating K3d cluster..."
 # Delete existing cluster if it exists
 k3d cluster delete drasi-tutorial 2>/dev/null || true
